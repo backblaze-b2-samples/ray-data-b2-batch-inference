@@ -1,0 +1,28 @@
+# Offline tests: a local S3 server, real Ray and test doubles for the models. No secrets.
+# Torch and the CUDA libraries are not installed: the offline tests never import them.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.26"
+      - name: Install dependencies without torch and CUDA
+        run: >-
+          uv sync --locked --no-install-package cuda-bindings --no-install-package cuda-pathfinder --no-install-package cuda-toolkit --no-install-package nvidia-cublas --no-install-package nvidia-cuda-cccl --no-install-package nvidia-cuda-cupti --no-install-package nvidia-cuda-nvrtc --no-install-package nvidia-cuda-runtime --no-install-package nvidia-cudnn-cu13 --no-install-package nvidia-cufft --no-install-package nvidia-cufile --no-install-package nvidia-cusolver --no-install-package nvidia-cusparse --no-install-package nvidia-cusparselt-cu13 --no-install-package nvidia-nccl-cu13 --no-install-package nvidia-nvjitlink --no-install-package nvidia-nvshmem-cu13 --no-install-package nvidia-nvtx --no-install-package torch --no-install-package torchvision --no-install-package triton 
+      - name: Offline tests
+        run: uv run --no-sync pytest
