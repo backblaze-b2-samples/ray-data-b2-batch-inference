@@ -70,8 +70,8 @@ clips written, press Ctrl+C.
 **In the terminal:**
 
 - The run line shows 6 clips, 0 already labeled.
-- After Ctrl+C, a message says how many clips this attempt labeled and gives the resume options,
-  ending in `--run-id <run-id>`; the exit code is 130.
+- After Ctrl+C, a message says how many clips this attempt labeled and to resume by running the
+  same command with `--run-id <run-id>`.
 
 **In B2:**
 

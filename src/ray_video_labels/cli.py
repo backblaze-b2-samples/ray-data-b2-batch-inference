@@ -255,7 +255,8 @@ def format_report(report: dict) -> str:
     for i, a in enumerate(report.get("attempts", []), 1):
         gpu = a.get("gpu_utilization") or {}
         gpu_text = f"{gpu['mean_pct']}% mean" if gpu.get("mean_pct") is not None else "n/a (no GPU)"
-        lines.append(f"  attempt {i}: {a.get('status')}, {a.get('clips_labeled', 0)} clips in "
+        n = a.get("clips_labeled", 0)
+        lines.append(f"  attempt {i}: {a.get('status')}, {n} clip{'' if n == 1 else 's'} in "
                      f"{a.get('elapsed_s', 0)} s = {a.get('clips_per_second', 0)} clips/s, "
                      f"{progress.human_bytes(a.get('bytes_read', 0))} read, GPU utilization {gpu_text}, "
                      f"{a.get('nodes', '?')} node(s), {a.get('labeler_actors', '?')} labeler(s) on "

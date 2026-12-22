@@ -406,9 +406,10 @@ def run_labeling(src: Bucket, prefix: str, run_id: str | None, opts: LabelOption
                 attempt.update(status="interrupted", finished_at=now())
                 gpu = _stop(metrics, started_ray)
                 _finish_attempt(src, base, report, attempt, run_id, prefix, t0, gpu, todo_keys)
-                raise Interrupted(f"Interrupted. {attempt.get('clips_labeled', 0)} clips labeled in this "
-                                  "attempt are kept in B2. Resume with the same options plus: "
-                                  f"--prefix {prefix} --run-id {run_id}") from None
+                n = attempt.get("clips_labeled", 0)
+                raise Interrupted(f"Interrupted. {n} clip{'' if n == 1 else 's'} labeled in this attempt "
+                                  "kept in B2. To resume, run the same command with "
+                                  f"--run-id {run_id}") from None
             except Exception as exc:  # noqa: BLE001
                 attempt.update(status="failed", finished_at=now(), error=type(exc).__name__)
                 gpu = _stop(metrics, started_ray)
@@ -444,8 +445,8 @@ def _job_error(exc: BaseException, base: str, run_id: str, prefix: str) -> Excep
     cause = next((line.strip() for line in reversed(text.splitlines())
                   if "Error" in line and ":" in line and not line.strip().startswith("File ")),
                  type(exc).__name__)
-    return LabelingError(f"Labeling failed: {cause[:300]}. Labels already written are kept; after fixing "
-                         f"it, resume with: b2-video-labels label --prefix {prefix} --run-id {run_id}")
+    return LabelingError(f"Labeling failed: {cause[:300]}. Labels already written are kept in B2. "
+                         f"After fixing it, run the same command with --run-id {run_id}")
 
 
 def _cuda_gpus(resources: dict) -> int:

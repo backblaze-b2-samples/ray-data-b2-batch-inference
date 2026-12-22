@@ -73,7 +73,7 @@ def test_resume_after_a_crash_has_no_missing_or_duplicate_rows(ray_local, bucket
                          labeler_factory=FakeLabeler)
     finally:
         fail_marker.unlink()
-    assert "resume with" in str(info.value)
+    assert "run the same command with --run-id" in str(info.value)
     run_id = str(info.value).split("--run-id ")[1].strip()
     partial = read_label_table(src, prefix, run_id)["clip_key"].to_pylist()
     assert len(partial) < 8
