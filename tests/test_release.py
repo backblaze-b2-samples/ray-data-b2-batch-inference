@@ -116,3 +116,27 @@ def test_isolation_check_reports_denied_and_allowed(buckets, prefix, monkeypatch
     monkeypatch.setattr(rel, "Bucket", lambda creds, role: type("B", (), {"client": DeniedClient()})())
     denied = rel.check_isolation(dst, src.name, prefix, prefix + "probe")
     assert denied == {"list_source": "denied", "read_source": "denied", "isolated": True}
+
+
+def test_a_bad_delivery_key_is_reported_as_a_bad_key(buckets, labeled):
+    """deliver keeps the error's kind: a mistyped delivery key is not reported as a prefix problem."""
+    from botocore.exceptions import ConnectionClosedError
+
+    from ray_video_labels.errors import AccessDenied
+
+    src, dst = buckets
+    prefix, run_id = labeled
+    rel.create_release(src, prefix, run_id, "badkey")
+    bad = Bucket(dst.creds, role="delivery")
+
+    def invalid(**_):
+        raise ClientError({"Error": {"Code": "InvalidAccessKeyId"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+                          "ListObjectsV2")
+
+    def closed(**_):
+        raise ConnectionClosedError(endpoint_url="https://s3.xx-test-001.backblazeb2.com")
+
+    bad.client.list_objects_v2, bad.client.get_object, bad.client.put_object = invalid, invalid, closed
+    with pytest.raises(AccessDenied) as info:
+        rel.deliver(src, bad, prefix, "badkey")
+    assert info.value.invalid_key and "B2_APPLICATION_KEY_2" in str(info.value)

@@ -152,8 +152,8 @@ def deliver(src: Bucket, dst: Bucket, prefix: str, name: str, version: int | Non
         try:
             dst.put(dprefix + f["path"], body)
             echoed = dst.get(dprefix + f["path"])
-        except AccessDenied:
-            raise AccessDenied(dprefix, "delivery") from None
+        except AccessDenied as exc:
+            raise AccessDenied(dprefix, "delivery", invalid_key=exc.invalid_key) from None
         if sha256(echoed) != f["sha256"]:
             raise IntegrityError(f"Delivered file {f['path']} reads back with a different checksum.")
         delivered.append({"path": f["path"], "size": f["size"], "sha256": f["sha256"], "verified": True})
@@ -161,8 +161,8 @@ def deliver(src: Bucket, dst: Bucket, prefix: str, name: str, version: int | Non
 
     try:
         dst.put(dprefix + MANIFEST, manifest_body, "application/json")
-    except AccessDenied:
-        raise AccessDenied(dprefix, "delivery") from None
+    except AccessDenied as exc:
+        raise AccessDenied(dprefix, "delivery", invalid_key=exc.invalid_key) from None
     head = dst.head(dprefix + MANIFEST)
     if head is None or int(head["ContentLength"]) != len(manifest_body):
         raise IntegrityError("The delivered manifest is missing or has the wrong size.")
