@@ -174,3 +174,34 @@ def test_a_bad_key_is_told_apart_from_a_wrong_prefix():
     assert "key ID or its secret is wrong" in str(bad)
     denied = translate(err("AccessDenied"), "root/")
     assert not denied.invalid_key and "do not cover it" in str(denied)
+
+
+@pytest.mark.parametrize("list_code, invalid", [("InvalidAccessKeyId", True), ("SignatureDoesNotMatch", True),
+                                                ("AccessDenied", False)])
+def test_a_bare_403_on_head_or_a_closed_write_is_diagnosed_by_listing(list_code, invalid):
+    """HEAD replies carry no error code and B2 closes the connection on a forbidden write: a list
+    tells a bad key from a prefix the key does not cover, for both."""
+    from botocore.exceptions import ClientError, ConnectionClosedError
+
+    from ray_video_labels.errors import AccessDenied
+    from ray_video_labels.storage import Bucket
+
+    bucket = Bucket(Credentials("id", "key", "bucket", "xx-test-001"))
+
+    def bare_403(**_):
+        raise ClientError({"Error": {"Code": "403", "Message": "Forbidden"},
+                           "ResponseMetadata": {"HTTPStatusCode": 403}}, "HeadObject")
+
+    def coded(**_):
+        raise ClientError({"Error": {"Code": list_code}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+                          "ListObjectsV2")
+
+    def closed(**_):
+        raise ConnectionClosedError(endpoint_url="https://s3.xx-test-001.backblazeb2.com")
+
+    bucket.client.head_object, bucket.client.list_objects_v2, bucket.client.put_object = bare_403, coded, closed
+    for call in (lambda: bucket.head("root/_sample/uploads.json"), lambda: bucket.put("root/labels/x", b"x")):
+        with pytest.raises(AccessDenied) as info:
+            call()
+        assert info.value.invalid_key is invalid
+        assert ("key ID or its secret is wrong" in str(info.value)) is invalid

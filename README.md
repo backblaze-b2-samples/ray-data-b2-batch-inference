@@ -71,7 +71,7 @@ It is not a fit for human annotation review, model training or fine-tuning, real
 ## FAQ
 
 **Does it need a GPU?**
-No. Without an NVIDIA GPU it labels on the CPU (about 0.3 to 0.5 of the 10-second example clips per second on an Apple M-series laptop, measured). With GPUs visible to Ray it runs one labeler per GPU and records their utilization in the report: on a host with two NVIDIA A16 GPUs it labeled 64 one-minute dashcam segments at 0.77 clips per second ([infra/gpu-vm/README.md](infra/gpu-vm/README.md)).
+No. Without an NVIDIA GPU it labels on the CPU (about 0.3 to 0.5 of the 10-second example clips per second on an Apple M-series laptop, measured). With GPUs visible to Ray it runs one labeler per GPU and records their utilization in the report: on a host with two NVIDIA A16 GPUs it labeled 64 one-minute dashcam segments in about 97 seconds of labeling time (about 0.66 clips per second) ([infra/gpu-vm/README.md](infra/gpu-vm/README.md)).
 
 **How does Ray Data reach B2?**
 Through `pyarrow.fs.S3FileSystem` with the endpoint derived from `B2_REGION`. PyArrow has no user-agent option; the AWS SDK inside it reads `AWS_SDK_UA_APP_ID`, which the sample sets for the driver and every Ray worker, so its requests carry `b2ai-ray-data-batch-inference` like the boto3 clients'.

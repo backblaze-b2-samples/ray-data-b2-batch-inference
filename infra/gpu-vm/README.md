@@ -3,8 +3,10 @@
 ## Requirements
 
 Measured on a validation host with two NVIDIA A16 GPUs (16 GB each), 12 vCPU, 120 GB RAM, Ubuntu 24.04,
-driver 580.178.04 and CUDA 13.2: 64 one-minute raw HEVC dashcam segments (2.4 GB) labeled at 0.77
-clips per second with two labelers, 44.5% mean GPU utilization.
+driver 580.178.04 (CUDA 13.0; the torch wheel brings its CUDA 13.2 runtime): 64 one-minute raw HEVC
+dashcam segments (2.4 GB) labeled in 97 seconds of labeling time, about 0.66 clips per second across an
+interrupted and a resumed attempt (0.77 clips per second once warm), with two labelers at 44.5% mean GPU
+utilization.
 
 | Resource | Requirement |
 | --- | --- |

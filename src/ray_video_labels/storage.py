@@ -153,6 +153,9 @@ class Bucket:
         except ClientError as exc:
             if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
                 return None
+            if is_denied(exc) and not is_invalid_key(exc):
+                # A HEAD reply has no body, so a bad key and a wrong prefix both arrive as a bare 403.
+                raise self._diagnose_denied(key) from None
             raise translate(exc, key, self.role) from None
         except Exception as exc:  # noqa: BLE001
             raise translate(exc, key, self.role) from None
@@ -205,13 +208,22 @@ class Bucket:
             kwargs["KeyMarker"] = page.get("NextKeyMarker")
             kwargs["UploadIdMarker"] = page.get("NextUploadIdMarker")
 
+    def _diagnose_denied(self, key: str) -> Exception:
+        """Tell a bad key from a prefix the key does not cover: a list reply carries B2's error code."""
+        parent = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
+        try:
+            self.client.list_objects_v2(Bucket=self.name, Prefix=parent, MaxKeys=1)
+        except Exception as exc:  # noqa: BLE001
+            return AccessDenied(parent or key, self.role, invalid_key=is_invalid_key(exc))
+        return AccessDenied(key, self.role)
+
     def _diagnose_write(self, key: str) -> Exception:
         parent = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
         try:
             self.client.list_objects_v2(Bucket=self.name, Prefix=parent, MaxKeys=1)
         except Exception as exc:  # noqa: BLE001
             if is_denied(exc):
-                return AccessDenied(parent or key, self.role)
+                return AccessDenied(parent or key, self.role, invalid_key=is_invalid_key(exc))
         return StorageError(f"B2 closed the connection while writing under '{parent or key}'. Retry; "
                             "if it persists, check the key's capabilities in docs/setup-b2.md.")
 
