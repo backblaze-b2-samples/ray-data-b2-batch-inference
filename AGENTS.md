@@ -53,8 +53,9 @@ recipient bucket through a scoped key.
 
 ## Conventions
 
-- Credentials, bucket names, account and bucket ids, tokens and signed URLs never reach output,
-  logs or commits. `.env` and `.local/` stay gitignored.
+- Credentials, account and bucket ids, tokens and signed URLs never reach output, logs or commits;
+  bucket names stay out of the sample's own output, though Ray Data's local logs under `/tmp/ray` record
+  the paths it reads. `.env` and `.local/` stay gitignored.
 - Keep the user informed: a command that does work prints at once (`--help`, `--version`,
   usage and validation errors print only their own text); announce each step that may take
   over 10 seconds (what it does, size or duration if known); show n of N, bytes or percent

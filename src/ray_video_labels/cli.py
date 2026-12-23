@@ -103,7 +103,7 @@ def cmd_upload(args) -> int:
         progress.step(i, len(files), f.name)
     if new:
         _save_ledger(src, prefix, ledger)
-    message = f"Uploaded {len(uploaded)} clips under {prefix}capture/{collection}/{args.date}/"
+    message = f"Uploaded {len(uploaded)} clip{'' if len(uploaded) == 1 else 's'} under {prefix}capture/{collection}/{args.date}/"
     if getattr(args, "quiet", False):
         progress.say(message)
     else:
@@ -291,7 +291,8 @@ def format_report(report: dict) -> str:
     lines = [f"Throughput report (run {report['run_id']}):"]
     for i, a in enumerate(report.get("attempts", []), 1):
         gpu = a.get("gpu_utilization") or {}
-        gpu_text = f"{gpu['mean_pct']}% mean" if gpu.get("mean_pct") is not None else "n/a (no GPU)"
+        gpu_text = (f"{gpu['mean_pct']}% mean" if gpu.get("mean_pct") is not None else
+                    "n/a (Apple GPU: NVML measures NVIDIA GPUs only)" if a.get("device") == "mps" else "n/a (no GPU)")
         n = a.get("clips_labeled", 0)
         lines.append(f"  attempt {i}: {a.get('status')}, {n} clip{'' if n == 1 else 's'} in "
                      f"{a.get('elapsed_s', 0)} s = {a.get('clips_per_second', 0)} clips/s, "

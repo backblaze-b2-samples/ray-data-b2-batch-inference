@@ -27,14 +27,20 @@ class AccessDenied(SampleError):
 
     exit_code = 4
 
-    def __init__(self, prefix: str, key_role: str = "source"):
+    def __init__(self, prefix: str, key_role: str = "source", invalid_key: bool = False):
         self.prefix = prefix
         self.key_role = key_role
-        variables = "B2_APPLICATION_KEY_ID_2" if key_role == "delivery" else "B2_APPLICATION_KEY_ID"
-        super().__init__(
-            f"B2 refused access to prefix '{prefix}' with the {key_role} key ({variables}). "
-            f"The key's bucket, prefix or capabilities do not cover it: see {SETUP_DOC}"
-        )
+        self.invalid_key = invalid_key
+        variables = ("B2_APPLICATION_KEY_ID_2 and B2_APPLICATION_KEY_2" if key_role == "delivery"
+                     else "B2_APPLICATION_KEY_ID and B2_APPLICATION_KEY")
+        if invalid_key:
+            message = (f"B2 rejected the {key_role} key itself ({variables}): the key ID or its secret is "
+                       f"wrong, swapped or from different keys (InvalidAccessKeyId or SignatureDoesNotMatch). "
+                       f"See {SETUP_DOC}")
+        else:
+            message = (f"B2 refused access to prefix '{prefix}' with the {key_role} key ({variables}). "
+                       f"The key's bucket, prefix or capabilities do not cover it: see {SETUP_DOC}")
+        super().__init__(message)
 
 
 class StorageError(SampleError):

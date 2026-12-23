@@ -2,16 +2,18 @@
 
 ## Requirements
 
-Measured on the GPU validation host; see the run notes in the main README's limits.
+Measured on a validation host with two NVIDIA A16 GPUs (16 GB each), 12 vCPU, 120 GB RAM, Ubuntu 24.04,
+driver 580.178.04 and CUDA 13.2: 64 one-minute raw HEVC dashcam segments (2.4 GB) labeled at 0.77
+clips per second with two labelers, 44.5% mean GPU utilization.
 
 | Resource | Requirement |
 | --- | --- |
 | GPU | One or more NVIDIA GPUs with CUDA support; one labeler runs per GPU |
-| VRAM | To be measured on the validation host |
+| VRAM | 8 GB per GPU (3.4 GB peak per labeler measured) |
 | Driver | NVIDIA driver with CUDA 13 support (the PyPI torch build on Linux uses CUDA 13) |
-| RAM | To be measured on the validation host |
-| Disk | To be measured on the validation host |
-| OS | Linux with Bash, GNU coreutils, and curl. Record the distribution and release tested with the sample. |
+| RAM | 32 GB (11 GB peak measured with two labelers) |
+| Disk | 50 GB free (37 GB used on the validation host: OS, CUDA libraries, models and a 2.4 GB corpus unpacked) |
+| OS | Linux with Bash, GNU coreutils, and curl; tested on Ubuntu 24.04 |
 
 The default GPU check uses `nvidia-smi`. `bash infra/gpu-vm/setup.sh verify` also runs the offline
 tests and `infra/gpu-vm/gpu_smoke.py`, which labels the example clips on the GPU without B2.

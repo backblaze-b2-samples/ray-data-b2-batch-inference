@@ -119,7 +119,7 @@ this machine.
 | What you see | Likely cause | What to do |
 |---|---|---|
 | `B2 refused access to prefix '...'` with `AccessDenied` (HTTP 403), exit code 4 | The prefix the sample uses is not the root the key was created for, `B2_SAMPLE_ROOT` is not exported in this terminal, or the message names the delivery key and the delivery prefix is not `${B2_SAMPLE_ROOT}deliveries/` | Compare `echo "$B2_SAMPLE_ROOT"` with the prefixes `b2 key list --long` shows; pass the root the keys were made for, or create new keys for the new value |
-| `SignatureDoesNotMatch` or `InvalidAccessKeyId` (HTTP 403) | In `.env`, a key ID and its secret are swapped, mistyped or from different keys | Copy both values again; if the secret is lost, create the key again, since B2 shows it only once |
+| `B2 rejected the ... key itself`, naming `InvalidAccessKeyId` or `SignatureDoesNotMatch`, exit code 4 | In `.env`, a key ID and its secret are swapped, mistyped or from different keys | Copy both values again; if the secret is lost, create the key again, since B2 shows it only once |
 | `Missing B2_...`, exit code 2 | `.env` is not filled in, or the command runs from a folder without it | Copy `.env.example` to `.env`, fill in every variable, and run from that folder |
 | `The recipient bucket does not exist (NoSuchBucket)` | `B2_BUCKET_NAME_2` is wrong, or the recipient bucket is in another region than `B2_REGION` | Check the name, and that both buckets show the same Endpoint |
 | The receipt says `list allowed` or `read allowed` for the source bucket | The delivery key can reach the source bucket | Create the delivery key again with `--bucket <recipient-bucket>`, as above |

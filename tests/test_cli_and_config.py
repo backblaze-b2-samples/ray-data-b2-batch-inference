@@ -158,3 +158,19 @@ def test_a_write_closed_by_b2_is_diagnosed(list_denied, expected):
         assert "runs/one/deliveries/x/v1/" in str(info.value) and "setup-b2.md" in str(info.value)
     else:
         assert isinstance(info.value, StorageError)
+
+
+def test_a_bad_key_is_told_apart_from_a_wrong_prefix():
+    from botocore.exceptions import ClientError
+
+    from ray_video_labels.errors import AccessDenied
+    from ray_video_labels.storage import translate
+
+    def err(code):
+        return ClientError({"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": 403}}, "GetObject")
+
+    bad = translate(err("InvalidAccessKeyId"), "root/", "delivery")
+    assert isinstance(bad, AccessDenied) and bad.invalid_key and "B2_APPLICATION_KEY_2" in str(bad)
+    assert "key ID or its secret is wrong" in str(bad)
+    denied = translate(err("AccessDenied"), "root/")
+    assert not denied.invalid_key and "do not cover it" in str(denied)

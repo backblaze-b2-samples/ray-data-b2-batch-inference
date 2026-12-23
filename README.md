@@ -61,6 +61,7 @@ It is not a fit for human annotation review, model training or fine-tuning, real
 
 - Tags are zero-shot: one top label per group from a fixed vocabulary (road scene, weather, light). Pass your own with `--tags tags.json`, and a matching `--prompt` (default `a dashcam photo of {}.`), for other footage. The OpenCLIP model card calls the model a research output and asks for in-domain testing before deployed use: check its tags on your footage.
 - Boxes are the 80 COCO classes, at a 0.5 score threshold (`--box-threshold`), on keyframes sampled every 2 seconds, at most 16 per clip (`--sample-every`, `--max-frames`). Frames are resized to 960 pixels on the long side; boxes are stored normalized to 0-1.
+- RT-DETR often boxes the dashcam car's own hood as a `car` spanning the bottom of the frame; filter boxes with `y0` above about 0.6 that span the full width before counting vehicles.
 - Raw `.hevc` and `.h264` streams carry no timestamps: frame times assume 20 fps, the comma2k19 camera rate (`--raw-fps`).
 - Each clip is decoded in memory on one worker, so very long clips need memory to match: split hours-long recordings first.
 - The recipient bucket must be in the same region as the source bucket (one `B2_REGION`).
@@ -70,7 +71,7 @@ It is not a fit for human annotation review, model training or fine-tuning, real
 ## FAQ
 
 **Does it need a GPU?**
-No. Without an NVIDIA GPU it labels on the CPU (about half a clip per second for the 10-second examples on a laptop). With GPUs visible to Ray it runs one labeler per GPU and records their utilization in the report.
+No. Without an NVIDIA GPU it labels on the CPU (about 0.3 to 0.5 of the 10-second example clips per second on an Apple M-series laptop, measured). With GPUs visible to Ray it runs one labeler per GPU and records their utilization in the report: on a host with two NVIDIA A16 GPUs it labeled 64 one-minute dashcam segments at 0.77 clips per second ([infra/gpu-vm/README.md](infra/gpu-vm/README.md)).
 
 **How does Ray Data reach B2?**
 Through `pyarrow.fs.S3FileSystem` with the endpoint derived from `B2_REGION`. PyArrow has no user-agent option; the AWS SDK inside it reads `AWS_SDK_UA_APP_ID`, which the sample sets for the driver and every Ray worker, so its requests carry `b2ai-ray-data-batch-inference` like the boto3 clients'.
@@ -91,6 +92,6 @@ Upload it with `b2-video-labels upload <folder> --collection <name> --date <YYYY
 - [docs/setup-b2.md](docs/setup-b2.md): the buckets and keys.
 - [docs/cluster.md](docs/cluster.md): the same job on a multi-node Ray cluster.
 - [infra/gpu-vm/README.md](infra/gpu-vm/README.md): running on a GPU host.
-- Related: [b2-ai-data-provider-reference-architectures](https://github.com/backblaze-b2-samples/b2-ai-data-provider-reference-architectures) (release delivery), [yolo11-batch-detection-pipeline](https://github.com/backblaze-b2-samples/yolo11-batch-detection-pipeline) and [bytetrack-dataset-builder](https://github.com/backblaze-b2-samples/bytetrack-dataset-builder) (single-process detection and tracking), [mmpose-video-keypoint-extraction](https://github.com/backblaze-b2-samples/mmpose-video-keypoint-extraction) (pose), [airflow-b2-capture-curation](https://github.com/backblaze-b2-samples/airflow-b2-capture-curation) (upstream curation).
+- Related: [b2-ai-data-provider-reference-architectures](https://github.com/backblaze-b2-samples/b2-ai-data-provider-reference-architectures) (release delivery), [yolo11-batch-detection-pipeline](https://github.com/backblaze-b2-samples/yolo11-batch-detection-pipeline) and [bytetrack-dataset-builder](https://github.com/backblaze-b2-samples/bytetrack-dataset-builder) (single-process detection and tracking), [mmpose-video-keypoint-extraction](https://github.com/backblaze-b2-samples/mmpose-video-keypoint-extraction) (pose), [airflow-b2-capture-curation](https://github.com/backblaze-b2-samples/airflow-b2-capture-curation) (upstream curation), [b2-model-training-reference-architectures](https://github.com/backblaze-b2-samples/b2-model-training-reference-architectures) (training on the labels).
 
 MIT, see [LICENSE](LICENSE). Third-party models, data and software: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -78,8 +78,19 @@ def is_denied(exc: BaseException) -> bool:
                                    "InvalidAccessKeyId", "SignatureDoesNotMatch"))
 
 
+_INVALID_KEY_CODES = ("InvalidAccessKeyId", "SignatureDoesNotMatch")
+
+
+def is_invalid_key(exc: BaseException) -> bool:
+    if isinstance(exc, ClientError):
+        return exc.response.get("Error", {}).get("Code") in _INVALID_KEY_CODES
+    return any(code in str(exc) for code in _INVALID_KEY_CODES)
+
+
 def translate(exc: BaseException, prefix: str, role: str = "source") -> Exception:
     """Turn a boto3 or pyarrow error into a sample error that names the prefix, not the bucket."""
+    if is_invalid_key(exc):
+        return AccessDenied(prefix, role, invalid_key=True)
     if is_denied(exc):
         return AccessDenied(prefix, role)
     if isinstance(exc, ClientError):

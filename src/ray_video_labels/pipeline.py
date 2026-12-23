@@ -399,6 +399,10 @@ def run_labeling(src: Bucket, prefix: str, run_id: str | None, opts: LabelOption
             cpu_per_actor = 1 if use_gpu else max(1, int(resources.get("CPU", 2)) // (2 * actors))
             ds = ds.map_batches(Labeler, batch_size=opts.batch_size, batch_format="pyarrow", concurrency=actors,
                                 num_gpus=1 if use_gpu else 0, num_cpus=cpu_per_actor,
+                                # No actor restarts: a labeler that dies fails the job, and --run-id
+                                # resumes it (this also keeps Ray from warning on every run). Ray 2.61
+                                # has no named parameter for this yet; review when upgrading past 2.63.
+                                ray_remote_args_fn=_no_actor_restarts,
                                 fn_constructor_kwargs={
                                     "run_id": run_id, "device": "cuda" if use_gpu else attempt["device"],
                                     "tags": opts.tags, "box_threshold": opts.box_threshold,
@@ -443,6 +447,10 @@ def run_labeling(src: Bucket, prefix: str, run_id: str | None, opts: LabelOption
     src.put(base + "_report.json", json.dumps(report, indent=2).encode(), "application/json")
     progress.say(f"Labeled run {run_id} in {time.time() - started:.1f} s.")
     return LabelResult(run_id, len(clips), len(todo), len(done_set), report)
+
+
+def _no_actor_restarts() -> dict:
+    return {"max_restarts": 0}
 
 
 def _job_error(exc: BaseException, base: str, run_id: str, prefix: str) -> Exception:
