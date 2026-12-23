@@ -59,7 +59,7 @@ It is not a fit for human annotation review, model training or fine-tuning, real
 
 ## Limits
 
-- Tags are zero-shot: one top label per group from a fixed vocabulary (road scene, weather, light). Pass your own with `--tags tags.json` for other footage. The OpenCLIP model card calls the model a research output and asks for in-domain testing before deployed use: check its tags on your footage.
+- Tags are zero-shot: one top label per group from a fixed vocabulary (road scene, weather, light). Pass your own with `--tags tags.json`, and a matching `--prompt` (default `a dashcam photo of {}.`), for other footage. The OpenCLIP model card calls the model a research output and asks for in-domain testing before deployed use: check its tags on your footage.
 - Boxes are the 80 COCO classes, at a 0.5 score threshold (`--box-threshold`), on keyframes sampled every 2 seconds, at most 16 per clip (`--sample-every`, `--max-frames`). Frames are resized to 960 pixels on the long side; boxes are stored normalized to 0-1.
 - Raw `.hevc` and `.h264` streams carry no timestamps: frame times assume 20 fps, the comma2k19 camera rate (`--raw-fps`).
 - Each clip is decoded in memory on one worker, so very long clips need memory to match: split hours-long recordings first.

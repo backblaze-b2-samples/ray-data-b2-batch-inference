@@ -44,7 +44,7 @@ recipient bucket through a scoped key.
   recipient bucket's `B2_APPLICATION_KEY_ID_2`, `B2_APPLICATION_KEY_2` and `B2_BUCKET_NAME_2`, with
   no aliases (`src/ray_video_labels/config.py`).
 - Every key goes under a prefix given at run time (`--prefix`); `demo` defaults to
-  `ray-video-labels/<UTC timestamp>/`. The live tests take a prefix that must be empty and clean up
+  `ray-data-b2-batch-inference/<UTC timestamp>/`. The live tests take a prefix that must be empty and clean up
   only what they wrote (`b2-video-labels cleanup`, which deletes only clips `upload` recorded in
   `_sample/uploads.json` and the sample's own `labels/`, `releases/`, `receipts/` and
   `deliveries/`). No bucket, lifecycle, CORS or key changes; footage is never modified.

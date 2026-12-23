@@ -65,8 +65,8 @@ class Credentials:
 def _check_region(region: str) -> str:
     if not _REGION_RE.match(region):
         raise ConfigError(
-            "B2_REGION must look like us-west-004: the part of the bucket's S3 endpoint between "
-            "'s3.' and '.backblazeb2.com'."
+            "B2_REGION must be the region part of the bucket's S3 endpoint, the text between "
+            "'s3.' and '.backblazeb2.com' (two letters, a word and three digits)."
         )
     return region
 
@@ -96,7 +96,7 @@ def normalize_prefix(prefix: str) -> str:
     if not p or not _PREFIX_RE.match(p) or "//" in p or any(s in ("..", ".") for s in p.split("/")):
         raise ConfigError(
             f"Invalid --prefix '{prefix}': use letters, digits, '.', '_', '-' and '/' segments, "
-            "for example ray-video-labels/my-first-run/"
+            "for example ray-data-b2-batch-inference/my-first-run/"
         )
     return p
 

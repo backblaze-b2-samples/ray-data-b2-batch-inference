@@ -42,10 +42,11 @@ def live():
     except ConfigError as exc:
         pytest.skip(f"live tests need B2 credentials: {exc}")
     prefix = os.environ.get("LIVE_TEST_PREFIX") or (
-        "ray-data-b2-batch-inference-tests/"
+        "ray-data-b2-batch-inference/live-tests-"
         f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:6]}/")
     prefix = prefix if prefix.endswith("/") else prefix + "/"
-    if next(iter(src.list(prefix)), None) or next(iter(dst.list(prefix)), None):
+    # The delivery key covers only <prefix>deliveries/ (docs/setup-b2.md), so list only there.
+    if next(iter(src.list(prefix)), None) or next(iter(dst.list(prefix + "deliveries/")), None):
         pytest.fail(f"LIVE_TEST_PREFIX {prefix} is not empty in one of the buckets: the live tests "
                     "write and then delete under it, so give them a root that holds nothing else.")
     return src, dst, prefix
@@ -111,7 +112,7 @@ def test_label_interrupt_resume_release_deliver_cleanup(live, tmp_path):
 
         manifest = json.loads(src.get(f"{prefix}releases/test/v1/manifest.json"))
         dprefix = f"{prefix}deliveries/test/v1/"
-        delivered = sorted(o["Key"] for o in dst.list(prefix))
+        delivered = sorted(o["Key"] for o in dst.list(prefix + "deliveries/"))
         assert delivered == sorted([dprefix + f["path"] for f in manifest["label_files"]] + [dprefix + "manifest.json"])
         for f in manifest["label_files"]:
             assert sha256(dst.get(dprefix + f["path"])) == f["sha256"]
@@ -119,7 +120,9 @@ def test_label_interrupt_resume_release_deliver_cleanup(live, tmp_path):
     finally:
         out = run("cleanup", "--prefix", prefix, check=False)
     assert out.returncode == 0, out.stderr[-1500:]
-    assert not list(src.list(prefix)) and not list(dst.list(prefix))
+    assert not list(src.list(prefix)) and not list(dst.list(prefix + "deliveries/"))
+    # Nothing half-written either: an interrupted Parquet write leaves a multipart upload.
+    assert not src.client.list_multipart_uploads(Bucket=src.name, Prefix=prefix).get("Uploads")
 
 
 def test_access_denied_outside_the_delivery_key_scope_names_the_prefix(live):

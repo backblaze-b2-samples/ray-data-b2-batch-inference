@@ -31,7 +31,7 @@ import pyarrow.parquet as pq
 from . import progress, signals
 from .errors import ConfigError, IntegrityError, Interrupted, LabelingError, PrerequisiteError
 from .models import (CLIP_ARCH, CLIP_REPO, CLIP_REVISION, DETR_REPO, DETR_REVISION, DEFAULT_TAGS,
-                     ModelLabeler)
+                     PROMPT, ModelLabeler)
 from .storage import Bucket, arrow_filesystem, arrow_path, is_denied, ray_env_vars, sha256, translate
 from .video import is_video_key, sample_frames
 
@@ -74,6 +74,7 @@ class LabelOptions:
     raw_fps: float = 20.0
     box_threshold: float = 0.5
     tags: dict = field(default_factory=lambda: DEFAULT_TAGS)
+    prompt: str = PROMPT
     device: str = "auto"
     actors: int | None = None
     batch_size: int = 4
@@ -84,6 +85,7 @@ class LabelOptions:
         """What must match for a resumed run to stay consistent."""
         return {"sample_every_s": self.sample_every, "max_frames": self.max_frames,
                 "raw_fps": self.raw_fps, "box_threshold": self.box_threshold, "tags": self.tags,
+                "prompt": self.prompt,
                 "collection": self.collection, "date": self.date,
                 "models": {"clip": f"{CLIP_ARCH} {CLIP_REPO}@{CLIP_REVISION}",
                            "boxes": f"{DETR_REPO}@{DETR_REVISION}"}}
@@ -216,11 +218,11 @@ class Labeler:
     """map_batches stage 2 (GPU or CPU actor): OpenCLIP tags per clip, RT-DETR boxes per keyframe."""
 
     def __init__(self, run_id: str, device: str, tags: dict, box_threshold: float, metrics=None,
-                 labeler_factory=ModelLabeler):
+                 labeler_factory=ModelLabeler, prompt: str = PROMPT):
         logging.getLogger("open_clip").setLevel(logging.ERROR)
         self.run_id = run_id
         self.metrics = metrics
-        self.model = labeler_factory(device=device, tags=tags, box_threshold=box_threshold)
+        self.model = labeler_factory(device=device, tags=tags, box_threshold=box_threshold, prompt=prompt)
         self.gpu = GpuMonitor() if getattr(self.model, "device", "cpu") == "cuda" else None
         if self.gpu and self.metrics is not None:
             import ray
@@ -394,7 +396,7 @@ def run_labeling(src: Bucket, prefix: str, run_id: str | None, opts: LabelOption
                                 fn_constructor_kwargs={
                                     "run_id": run_id, "device": "cuda" if use_gpu else attempt["device"],
                                     "tags": opts.tags, "box_threshold": opts.box_threshold,
-                                    "metrics": metrics, "labeler_factory": labeler_factory})
+                                    "prompt": opts.prompt, "metrics": metrics, "labeler_factory": labeler_factory})
             todo_keys = {c["key"] for c in todo}
             t0 = time.time()
             try:
@@ -503,6 +505,12 @@ def _finish_attempt(src, base, report, attempt, run_id, prefix, t0, gpu, todo_ke
                    clips_per_second=round(labeled / elapsed, 3),
                    mb_per_second=round(bytes_read / elapsed / 1e6, 3))
     attempt["gpu_utilization"] = gpu
+    if attempt.get("status") != "complete":
+        # A Parquet file cut off mid-upload leaves an unfinished multipart upload: abort it.
+        try:
+            src.abort_multipart_uploads(base)
+        except Exception:  # noqa: BLE001 - cleanup aborts any left over; keep the original error
+            pass
     report["attempts"].append(attempt)
     try:
         src.put(base + "_report.json", json.dumps(report, indent=2).encode(), "application/json")
@@ -544,22 +552,33 @@ def _totals(report: dict, table: pa.Table) -> dict:
             "attempts": len(attempts)}
 
 
+def clip_summaries(table: pa.Table, limit: int | None = None) -> list[dict]:
+    """One record per clip, sorted by key: status, codec, duration, tags and box counts by label."""
+    out = []
+    for r in sorted(table.to_pylist(), key=lambda r: r["clip_key"])[:limit]:
+        counts: dict[str, int] = {}
+        for kf in r["keyframes"] or []:
+            for b in kf["boxes"]:
+                counts[b["label"]] = counts.get(b["label"], 0) + 1
+        out.append({"clip_key": r["clip_key"], "status": r["status"], "error": r["error"],
+                    "codec": r["codec"], "duration_s": r["duration_s"],
+                    "keyframes": len(r["keyframes"] or []),
+                    "tags": [{"group": t["group"], "label": t["label"], "score": t["score"]} for t in r["tags"] or []],
+                    "boxes": dict(sorted(counts.items(), key=lambda x: -x[1]))})
+    return out
+
+
 def summarize(table: pa.Table, limit: int = 20) -> str:
     """A short, human-readable label summary."""
     lines = []
-    rows = sorted(table.to_pylist(), key=lambda r: r["clip_key"])
-    for r in rows[:limit]:
+    for r in clip_summaries(table, limit):
         if r["status"] != "ok":
             lines.append(f"  {r['clip_key']}: ERROR {r['error']}")
             continue
         tags = ", ".join(f"{t['label']} ({t['score']:.2f})" for t in r["tags"])
-        counts: dict[str, int] = {}
-        for kf in r["keyframes"]:
-            for b in kf["boxes"]:
-                counts[b["label"]] = counts.get(b["label"], 0) + 1
-        boxes = ", ".join(f"{n} {lbl}" for lbl, n in sorted(counts.items(), key=lambda x: -x[1])) or "none"
-        lines.append(f"  {r['clip_key']} [{r['codec']}, {r['duration_s']:.0f} s, {len(r['keyframes'])} keyframes]\n"
+        boxes = ", ".join(f"{n} {lbl}" for lbl, n in r["boxes"].items()) or "none"
+        lines.append(f"  {r['clip_key']} [{r['codec']}, {r['duration_s']:.0f} s, {r['keyframes']} keyframes]\n"
                      f"    tags: {tags}\n    boxes: {boxes}")
-    if len(rows) > limit:
-        lines.append(f"  ... {len(rows) - limit} more clips")
+    if table.num_rows > limit:
+        lines.append(f"  ... {table.num_rows - limit} more clips")
     return "\n".join(lines)

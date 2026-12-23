@@ -95,12 +95,12 @@ def buckets(s3):
     from ray_video_labels.config import Credentials
     from ray_video_labels.storage import Bucket
 
-    src = Bucket(Credentials("test-source-id", "test-source-key", "source-bucket", "us-west-004"))
-    dst = Bucket(Credentials("test-delivery-id", "test-delivery-key", "recipient-bucket", "us-west-004"),
+    src = Bucket(Credentials("test-source-id", "test-source-key", "source-bucket", "xx-test-001"))
+    dst = Bucket(Credentials("test-delivery-id", "test-delivery-key", "recipient-bucket", "xx-test-001"),
                  role="delivery")
     for b in (src, dst):
         b.client.create_bucket(Bucket=b.name,
-                               CreateBucketConfiguration={"LocationConstraint": "us-west-004"})
+                               CreateBucketConfiguration={"LocationConstraint": "xx-test-001"})
     return src, dst
 
 

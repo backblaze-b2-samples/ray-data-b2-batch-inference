@@ -20,33 +20,33 @@ from tests.fakes import make_clip
 from .conftest import EXAMPLES
 
 ENV = {"B2_APPLICATION_KEY_ID": "id", "B2_APPLICATION_KEY": "secret", "B2_BUCKET_NAME": "bucket",
-       "B2_REGION": "us-west-004"}
+       "B2_REGION": "xx-test-001"}
 
 
 def test_missing_variables_are_named():
     with pytest.raises(ConfigError, match="B2_APPLICATION_KEY, B2_BUCKET_NAME"):
-        source_credentials({"B2_APPLICATION_KEY_ID": "x", "B2_REGION": "us-west-004"})
+        source_credentials({"B2_APPLICATION_KEY_ID": "x", "B2_REGION": "xx-test-001"})
     with pytest.raises(ConfigError, match="B2_APPLICATION_KEY_ID_2"):
         delivery_credentials(ENV)
 
 
 def test_region_and_endpoint():
     creds = source_credentials(ENV)
-    assert creds.endpoint == "https://s3.us-west-004.backblazeb2.com"
+    assert creds.endpoint == "https://s3.xx-test-001.backblazeb2.com"
     assert "secret" not in repr(creds) and "bucket" not in repr(creds)
-    with pytest.raises(ConfigError, match="us-west-004"):
-        source_credentials({**ENV, "B2_REGION": "s3.us-west-004.backblazeb2.com"})
+    with pytest.raises(ConfigError, match="region part"):
+        source_credentials({**ENV, "B2_REGION": "s3.xx-test-001.backblazeb2.com"})
 
 
 def test_dotenv_fills_gaps(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("B2_APPLICATION_KEY_ID=from-file\nB2_APPLICATION_KEY='k'\n"
-                                   "B2_BUCKET_NAME=b\nB2_REGION=eu-central-003\n")
+                                   "B2_BUCKET_NAME=b\nB2_REGION=yy-file-002\n")
     monkeypatch.chdir(tmp_path)
     for k in ENV:
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("B2_APPLICATION_KEY_ID", "from-env")
     creds = source_credentials()
-    assert (creds.key_id, creds.key, creds.region) == ("from-env", "k", "eu-central-003")
+    assert (creds.key_id, creds.key, creds.region) == ("from-env", "k", "yy-file-002")
 
 
 @pytest.mark.parametrize("value,expected", [("a/b", "a/b/"), ("/a/", "a/"), ("runs/2026-01-01/", "runs/2026-01-01/")])
@@ -61,7 +61,7 @@ def test_bad_prefixes_rejected(value):
 
 
 def test_boto3_client_sets_the_user_agent():
-    client = s3_client(Credentials("id", "key", "bucket", "us-west-004"))
+    client = s3_client(Credentials("id", "key", "bucket", "xx-test-001"))
     assert "b2ai-ray-data-batch-inference" in client.meta.config.user_agent_extra
 
 
@@ -136,7 +136,7 @@ class _ClosingClient:
     def put_object(self, **_):
         from botocore.exceptions import ConnectionClosedError
 
-        raise ConnectionClosedError(endpoint_url="https://s3.us-west-004.backblazeb2.com")
+        raise ConnectionClosedError(endpoint_url="https://s3.xx-test-001.backblazeb2.com")
 
     def list_objects_v2(self, **_):
         if self.list_denied:
@@ -150,7 +150,7 @@ def test_a_write_closed_by_b2_is_diagnosed(list_denied, expected):
     from ray_video_labels.errors import StorageError
     from ray_video_labels.storage import Bucket
 
-    bucket = Bucket(Credentials("id", "key", "bucket", "us-west-004"), role="delivery")
+    bucket = Bucket(Credentials("id", "key", "bucket", "xx-test-001"), role="delivery")
     bucket.client = _ClosingClient(list_denied)
     with pytest.raises(expected) as info:
         bucket.put("runs/one/deliveries/x/v1/manifest.json", b"{}")

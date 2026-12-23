@@ -11,7 +11,7 @@ Set the root prefix for this sample's objects before creating the keys, and expo
 each new terminal:
 
 ```bash
-export B2_SAMPLE_ROOT=ray-video-labels/my-first-run/
+export B2_SAMPLE_ROOT=ray-data-b2-batch-inference/my-first-run/
 ```
 
 **Keys work only for the root prefix they were created for.** If you change `B2_SAMPLE_ROOT`,
@@ -47,7 +47,7 @@ Keys, click Add a New Application Key and fill in:
 | Allow Access to Bucket(s) | `<source-bucket>` |
 | Allow List All Bucket Names | off |
 | Access type | Read and Write |
-| File name prefix | your `B2_SAMPLE_ROOT` value, for example `ray-video-labels/my-first-run/` |
+| File name prefix | your `B2_SAMPLE_ROOT` value, for example `ray-data-b2-batch-inference/my-first-run/` |
 | Duration (seconds) | optional: the key expires after it |
 
 ### ray-video-labels-delivery
@@ -58,7 +58,7 @@ Keys, click Add a New Application Key and fill in:
 | Allow Access to Bucket(s) | `<recipient-bucket>` |
 | Allow List All Bucket Names | off |
 | Access type | Read and Write |
-| File name prefix | your `B2_SAMPLE_ROOT` value followed by `deliveries/`, for example `ray-video-labels/my-first-run/deliveries/` |
+| File name prefix | your `B2_SAMPLE_ROOT` value followed by `deliveries/`, for example `ray-data-b2-batch-inference/my-first-run/deliveries/` |
 | Duration (seconds) | optional: the key expires after it |
 
 Click Create New Key and copy the key ID and the secret right away: the console shows the

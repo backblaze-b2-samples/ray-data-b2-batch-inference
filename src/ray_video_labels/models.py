@@ -19,7 +19,17 @@ CLIP_FILE = "open_clip_model.safetensors"
 DETR_REPO = "PekingU/rtdetr_r50vd"
 DETR_REVISION = "df939e661d8c52e80608d1ec566561aabd25a4e7"
 
-PROMPT = "a dashcam photo of {}."
+PROMPT = "a dashcam photo of {}."  # default prompt; --prompt sets another for other footage
+
+
+def tag_prompts(template: str, labels: list[str]) -> list[str]:
+    """The text CLIP scores each label with: the template with {} replaced by the label."""
+    from .errors import ConfigError
+
+    if template.count("{}") != 1:
+        raise ConfigError("--prompt must contain {} exactly once, where the label goes, "
+                          "for example 'a photo of {} taken by a warehouse robot.'")
+    return [template.replace("{}", label) for label in labels]
 
 # Default tag vocabulary: one top tag per group, for road and robotics footage.
 DEFAULT_TAGS: dict[str, list[str]] = {
@@ -84,7 +94,7 @@ class ModelLabeler:
     """Both models on one device. `tag(frames)` labels a clip, `boxes(frames)` its keyframes."""
 
     def __init__(self, device: str = "auto", tags: dict[str, list[str]] | None = None,
-                 box_threshold: float = 0.5):
+                 box_threshold: float = 0.5, prompt: str = PROMPT):
         import open_clip
         import torch
         from huggingface_hub import hf_hub_download
@@ -104,7 +114,7 @@ class ModelLabeler:
         self.text = {}
         with torch.no_grad():
             for group, labels in self.vocab.items():
-                tokens = tokenizer([PROMPT.format(label) for label in labels]).to(self.device)
+                tokens = tokenizer(tag_prompts(prompt, labels)).to(self.device)
                 emb = self.clip.encode_text(tokens)
                 self.text[group] = emb / emb.norm(dim=-1, keepdim=True)
 

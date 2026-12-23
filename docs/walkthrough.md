@@ -129,7 +129,7 @@ b2-video-labels release --prefix "$B2_SAMPLE_ROOT" --run-id <run-id> --name driv
 
 **In the terminal:**
 
-- `Release drive-labels v1`, with 6 label files and 6 clips.
+- Release drive-labels v1 is written, with 6 label files and 6 clips.
 
 **In B2:**
 
@@ -151,7 +151,7 @@ b2-video-labels deliver --prefix "$B2_SAMPLE_ROOT" --name drive-labels
 
 - A delivery receipt for `drive-labels v1`: 7 objects, 6 files read back with matching SHA-256,
   manifest written last.
-- `delivery key on the source bucket: list denied, read denied`.
+- The delivery key was refused both listing and reading the source bucket.
 
 **In B2:**
 

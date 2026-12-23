@@ -14,7 +14,7 @@ from .config import check_name, delivery_credentials, normalize_prefix, source_c
 from .errors import ConfigError, Interrupted, PrerequisiteError, SampleError
 
 PROG = "b2-video-labels"
-DEFAULT_ROOT = "ray-video-labels"
+DEFAULT_ROOT = "ray-data-b2-batch-inference"
 UPLOAD_LEDGER = "_sample/uploads.json"
 
 
@@ -84,18 +84,25 @@ def cmd_upload(args) -> int:
     progress.say(f"Uploading {len(files)} clips "
                  f"({progress.human_bytes(sum(f.stat().st_size for f in files))}) to "
                  f"{prefix}capture/{collection}/{args.date}/ ...")
-    ledger = _load_ledger(src, prefix)
+    ledger = {e["key"]: e for e in _load_ledger(src, prefix)}
+    keys = {f: f"{prefix}capture/{collection}/{args.date}/{f.name}" for f in files}
+    new = [f for f in files if src.head(keys[f]) is None]
+    # Record each clip before it goes up, so cleanup finds it even if the upload is interrupted.
+    for f in new:
+        ledger.setdefault(keys[f], {"key": keys[f], "version_id": None})
+    if new:
+        _save_ledger(src, prefix, ledger)
     uploaded = []
     for i, f in enumerate(files, 1):
-        key = f"{prefix}capture/{collection}/{args.date}/{f.name}"
-        if src.head(key) is not None:
+        if f not in new:
             progress.step(i, len(files), f"{f.name} already there, left unchanged")
             continue
-        info = src.put(key, f.read_bytes(), "video/mp4" if f.suffix.lower() in (".mp4", ".m4v") else "application/octet-stream")
-        ledger.append({"key": info["key"], "version_id": info["version_id"]})
+        info = src.put(keys[f], f.read_bytes(), "video/mp4" if f.suffix.lower() in (".mp4", ".m4v") else "application/octet-stream")
+        ledger[keys[f]]["version_id"] = info["version_id"]
         uploaded.append(info["key"][len(prefix):])
         progress.step(i, len(files), f.name)
-    src.put(prefix + UPLOAD_LEDGER, json.dumps(ledger, indent=2).encode(), "application/json")
+    if new:
+        _save_ledger(src, prefix, ledger)
     message = f"Uploaded {len(uploaded)} clips under {prefix}capture/{collection}/{args.date}/"
     if getattr(args, "quiet", False):
         progress.say(message)
@@ -110,15 +117,27 @@ def _load_ledger(src, prefix: str) -> list:
     return json.loads(src.get(prefix + UPLOAD_LEDGER))
 
 
+def _save_ledger(src, prefix: str, ledger: dict) -> None:
+    src.put(prefix + UPLOAD_LEDGER, json.dumps(list(ledger.values()), indent=2).encode(), "application/json")
+
+
 def _label_options(args):
     from .models import load_tag_vocabulary
     from .pipeline import LabelOptions
 
     return LabelOptions(sample_every=args.sample_every, max_frames=args.max_frames, raw_fps=args.raw_fps,
                         box_threshold=args.box_threshold, tags=load_tag_vocabulary(args.tags),
+                        prompt=_prompt(args.prompt),
                         device=args.device, actors=args.actors, batch_size=args.batch_size,
                         collection=check_name(args.collection, "--collection") if args.collection else None,
                         date=args.date)
+
+
+def _prompt(value: str | None) -> str:
+    from .models import PROMPT, tag_prompts
+
+    tag_prompts(value or PROMPT, ["check"])  # ConfigError unless {} appears exactly once
+    return value or PROMPT
 
 
 def cmd_label(args) -> int:
@@ -144,7 +163,7 @@ def cmd_label(args) -> int:
 
 
 def cmd_show(args) -> int:
-    from .pipeline import labels_prefix, read_label_table, summarize
+    from .pipeline import clip_summaries, labels_prefix, read_label_table, summarize
     from .storage import Bucket
 
     prefix = normalize_prefix(args.prefix)
@@ -152,6 +171,10 @@ def cmd_show(args) -> int:
     table = read_label_table(src, prefix, check_name(args.run_id, "--run-id"))
     if table.num_rows == 0:
         raise PrerequisiteError(f"No labels under {labels_prefix(prefix, args.run_id)}.")
+    if args.json:
+        print(json.dumps({"prefix": prefix, "run_id": args.run_id, "clips": table.num_rows,
+                          "labels": clip_summaries(table, args.limit)}, indent=2))
+        return 0
     print(f"Labels for run {args.run_id}: {table.num_rows} clips")
     print(summarize(table, args.limit))
     return 0
@@ -184,7 +207,7 @@ def cmd_deliver(args) -> int:
 
 
 def cmd_demo(args) -> int:
-    from .pipeline import read_label_table, run_labeling, summarize
+    from .pipeline import clip_summaries, read_label_table, run_labeling, summarize
     from .release import create_release, deliver
     from .storage import Bucket
 
@@ -201,7 +224,7 @@ def cmd_demo(args) -> int:
     cmd_upload(up)
     progress.say("Step 2 of 4: label with Ray Data")
     opts = _label_options(argparse.Namespace(
-        sample_every=2.0, max_frames=16, raw_fps=args.raw_fps, box_threshold=0.5, tags=None,
+        sample_every=2.0, max_frames=16, raw_fps=args.raw_fps, box_threshold=0.5, tags=None, prompt=None,
         device=args.device, actors=None, batch_size=4, collection="demo", date=date))
     result = run_labeling(src, prefix, None, opts, ray_address=args.ray_address)
     progress.say("Step 3 of 4: write the release")
@@ -209,6 +232,10 @@ def cmd_demo(args) -> int:
     progress.say("Step 4 of 4: deliver to the recipient bucket")
     receipt = deliver(src, dst, prefix, "demo")
     table = read_label_table(src, prefix, result.run_id)
+    if args.json:
+        print(json.dumps({"prefix": prefix, "run_id": result.run_id, "labels": clip_summaries(table),
+                          "receipt": receipt, "report": result.report}, indent=2))
+        return 0
     print(f"Prefix: {prefix}\nRun id: {result.run_id}\n")
     print(f"Label summary ({table.num_rows} clips):")
     print(summarize(table))
@@ -230,10 +257,15 @@ def cmd_cleanup(args) -> int:
     progress.say(f"Deleting what {PROG} wrote under {prefix}: {len(ledger)} uploaded clips, labels, "
                  "releases and receipts; deliveries in the recipient bucket.")
     for i, item in enumerate(ledger, 1):
-        src.delete_version(item["key"], item.get("version_id"))
-        deleted += 1
+        if item.get("version_id"):
+            src.delete_version(item["key"], item["version_id"])
+            deleted += 1
+        else:  # recorded before an upload that was interrupted: whatever landed at that key
+            deleted += src.delete_exact_key_versions(item["key"])
         progress.step(i, len(ledger), item["key"][len(prefix):])
+    aborted = 0
     for sub in ("labels/", "releases/", "receipts/", "_sample/"):
+        aborted += src.abort_multipart_uploads(prefix + sub)
         deleted += src.delete_versions(prefix + sub)
     # An empty "directory" marker at the root prefix, which Arrow can create; never anything else.
     root = src.head(prefix)
@@ -241,10 +273,15 @@ def cmd_cleanup(args) -> int:
         deleted += src.delete_exact_key_versions(prefix)
     try:
         dst = Bucket(delivery_credentials(), role="delivery")
+        aborted += dst.abort_multipart_uploads(prefix + "deliveries/")
         deleted += dst.delete_versions(prefix + "deliveries/")
     except ConfigError:
         progress.say("Delivery variables not set: deliveries in the recipient bucket were left alone.")
-    print(f"Deleted {deleted} object versions under {prefix}. Other objects under capture/ were left untouched.")
+    if args.json:
+        print(json.dumps({"prefix": prefix, "deleted_versions": deleted, "aborted_uploads": aborted}, indent=2))
+        return 0
+    extra = f" and aborted {aborted} unfinished upload{'' if aborted == 1 else 's'}" if aborted else ""
+    print(f"Deleted {deleted} object versions{extra} under {prefix}. Other objects under capture/ were left untouched.")
     return 0
 
 
@@ -288,7 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def common(sp, prefix_required=True):
         sp.add_argument("--prefix", required=prefix_required,
-                        help="root prefix in both buckets, for example ray-video-labels/my-first-run/")
+                        help="root prefix in both buckets, for example ray-data-b2-batch-inference/my-first-run/")
         sp.add_argument("--json", action="store_true", help="print the result as JSON")
 
     def label_opts(sp):
@@ -315,6 +352,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-frames", type=_positive(int), default=16, help="keyframes per clip at most (default 16)")
     s.add_argument("--box-threshold", type=_threshold, default=0.5, help="minimum RT-DETR box score (default 0.5)")
     s.add_argument("--tags", help="JSON file of tag groups and labels (default: road scene, weather, light)")
+    s.add_argument("--prompt", help="text CLIP scores each tag with, {} marking the label "
+                   "(default: 'a dashcam photo of {}.'); set it for footage that is not from a dashcam")
     s.add_argument("--actors", type=_positive(int), help="labeler actors (default: one per GPU, or 1)")
     s.add_argument("--batch-size", type=_positive(int), default=4, help="clips per labeler batch (default 4)")
     s.set_defaults(func=cmd_label)

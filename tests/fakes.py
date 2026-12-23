@@ -17,7 +17,8 @@ class FakeLabeler:
     red fails the batch, which interrupts the Ray job like a crash.
     """
 
-    def __init__(self, device: str = "cpu", tags: dict | None = None, box_threshold: float = 0.5):
+    def __init__(self, device: str = "cpu", tags: dict | None = None, box_threshold: float = 0.5,
+                 prompt: str = "{}"):
         self.device = "cpu"
         self.tags = tags or {"scene": ["a highway", "a city street"]}
 

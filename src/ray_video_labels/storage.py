@@ -173,6 +173,27 @@ class Bucket:
             kwargs["KeyMarker"] = page.get("NextKeyMarker")
             kwargs["VersionIdMarker"] = page.get("NextVersionIdMarker")
 
+    def abort_multipart_uploads(self, prefix: str) -> int:
+        """Abort unfinished multipart uploads under `prefix`: what a Parquet write cut off by an
+        interruption leaves behind. They hold stored parts but are not listed as objects."""
+        aborted = 0
+        kwargs = {"Bucket": self.name, "Prefix": prefix}
+        while True:
+            try:
+                page = self.client.list_multipart_uploads(**kwargs)
+            except Exception as exc:  # noqa: BLE001
+                raise translate(exc, prefix, self.role) from None
+            for up in page.get("Uploads", []):
+                try:
+                    self.client.abort_multipart_upload(Bucket=self.name, Key=up["Key"], UploadId=up["UploadId"])
+                except Exception as exc:  # noqa: BLE001
+                    raise translate(exc, up["Key"], self.role) from None
+                aborted += 1
+            if not page.get("IsTruncated"):
+                return aborted
+            kwargs["KeyMarker"] = page.get("NextKeyMarker")
+            kwargs["UploadIdMarker"] = page.get("NextUploadIdMarker")
+
     def _diagnose_write(self, key: str) -> Exception:
         parent = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
         try:

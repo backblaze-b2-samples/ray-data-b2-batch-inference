@@ -11,7 +11,8 @@ The README installs `b2-video-labels` globally. Other ways:
 Every command reads the `B2_*` variables from the environment, filling gaps from a `.env` in the
 current directory. Progress goes to stderr; results go to stdout (`--json` for machine-readable
 output). Every command takes `--prefix`, the root prefix in both buckets (`demo` makes a fresh
-one, `ray-video-labels/<UTC timestamp>/`, when it is omitted).
+one, `ray-data-b2-batch-inference/<UTC timestamp>/`, when it is omitted). `make demo` passes
+`PREFIX`, else `B2_SAMPLE_ROOT`, so keys limited to that prefix work: `make demo PREFIX=<prefix>`.
 
 ## Reference
 
@@ -37,6 +38,7 @@ one, `ray-video-labels/<UTC timestamp>/`, when it is omitted).
 | `--max-frames N` | 16 | Keyframes per clip at most. |
 | `--box-threshold T` | 0.5 | Minimum RT-DETR score for a box. |
 | `--tags FILE` | road scene, weather, light | JSON object of tag groups, each with 2 or more labels: `{"terrain": ["a desert", "a forest"]}`. |
+| `--prompt TEXT` | `a dashcam photo of {}.` | Text CLIP scores each tag with; `{}` marks the label, exactly once. Set it with `--tags` for footage that is not from a dashcam, for example `a photo of {} taken by a warehouse robot.` |
 | `--raw-fps F` (also `demo`) | 20 | Frame rate assumed for raw `.hevc`/`.h264` streams, which carry no timestamps. |
 | `--device auto\|cpu\|cuda\|mps` (also `demo`) | auto | `auto` uses NVIDIA GPUs when Ray sees them, otherwise the CPU. |
 | `--actors N` | one per GPU, or 1 | Labeler actors; each loads both models. |
@@ -88,10 +90,10 @@ in the path; readers such as `pyarrow.dataset` with Hive partitioning restore th
 
 The live tests write under `LIVE_TEST_PREFIX` and delete what they wrote. With keys restricted to
 a prefix, as in [setup-b2.md](setup-b2.md), set it to a root both keys cover that holds nothing
-else, such as keys created for `ray-video-labels/live-tests/`; the tests refuse a prefix that is
-not empty. Without it they use a fresh `ray-data-b2-batch-inference-tests/<timestamp>/` prefix,
+else, such as keys created for `ray-data-b2-batch-inference/live-tests/`; the tests refuse a prefix that is
+not empty. Without it they use a fresh `ray-data-b2-batch-inference/live-tests-<timestamp>/` prefix,
 which needs keys without a prefix restriction.
 
 ```bash
-LIVE_TEST_PREFIX=ray-video-labels/live-tests/ make test-live
+LIVE_TEST_PREFIX=ray-data-b2-batch-inference/live-tests/ make test-live
 ```
