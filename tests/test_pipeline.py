@@ -132,3 +132,23 @@ def test_every_request_carries_the_user_agent(ray_local, buckets, prefix, s3):
 def test_file_columns_leave_partition_keys_to_the_path():
     assert "collection" not in FILE_COLUMNS and "date" not in FILE_COLUMNS
     assert isinstance(LABEL_SCHEMA.field("keyframes").type, pa.ListType)
+
+
+def test_gpu_summary_is_none_without_gpu_samples():
+    """On a GPU host, a run labeled on the CPU sampled no GPU: the report says none, not an empty entry."""
+    from ray_video_labels.pipeline import summarize_gpu_samples
+
+    assert summarize_gpu_samples({}) is None
+    assert summarize_gpu_samples({"node-1:gpu0": []}) is None
+    out = summarize_gpu_samples({"n:gpu0": [50, 70], "n:gpu1": [90]})
+    assert out == {"per_gpu": {"n:gpu0": {"mean_pct": 60.0, "max_pct": 70, "samples": 2},
+                               "n:gpu1": {"mean_pct": 90.0, "max_pct": 90, "samples": 1}}, "mean_pct": 70.0}
+
+
+def test_gpu_labels_keep_identical_gpus_apart():
+    """Two A16s on one node have the same name: the report keys them by index too."""
+    from ray_video_labels.pipeline import GpuMonitor
+
+    a, b = GpuMonitor.__new__(GpuMonitor), GpuMonitor.__new__(GpuMonitor)
+    a.index, b.index, a.name, b.name = 0, 1, "NVIDIA A16", "NVIDIA A16"
+    assert a.label("n1") != b.label("n1") and a.label("n1") == "n1:gpu0:NVIDIA A16"

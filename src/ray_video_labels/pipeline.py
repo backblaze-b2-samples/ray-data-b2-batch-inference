@@ -186,6 +186,7 @@ class GpuMonitor:
     def __init__(self, interval: float = 0.5):
         self.samples: list[int] = []
         self.name = ""
+        self.index = 0
         self._stop = threading.Event()
         try:
             import pynvml
@@ -195,6 +196,7 @@ class GpuMonitor:
             ids = ray.get_gpu_ids()
             index = int(ids[0]) if ids else 0
             self._handle = pynvml.nvmlDeviceGetHandleByIndex(index)
+            self.index = index
             self.name = pynvml.nvmlDeviceGetName(self._handle)
             self._nvml = pynvml
         except Exception:  # noqa: BLE001 - no NVIDIA driver: no samples
@@ -208,6 +210,10 @@ class GpuMonitor:
                 self.samples.append(int(self._nvml.nvmlDeviceGetUtilizationRates(self._handle).gpu))
             except Exception:  # noqa: BLE001
                 return
+
+    def label(self, node: str) -> str:
+        """Node, GPU index and model: GPUs of one model on one node stay apart in the report."""
+        return f"{node}:gpu{self.index}:{self.name}"
 
     def drain(self) -> list[int]:
         out, self.samples = self.samples, []
@@ -249,7 +255,7 @@ class Labeler:
             row["error"] = error or None
             rows.append(row)
         if self.gpu and self.metrics is not None:
-            self.metrics.record.remote(f"{self.node}:{self.gpu.name}", self.gpu.drain())
+            self.metrics.record.remote(self.gpu.label(self.node), self.gpu.drain())
         return pa.Table.from_pylist(rows, schema=LABEL_SCHEMA)
 
 
@@ -537,10 +543,17 @@ def _gpu_summary(metrics) -> dict | None:
         samples = ray.get(metrics.get.remote(), timeout=10)
     except Exception:  # noqa: BLE001
         return None
+    return summarize_gpu_samples(samples)
+
+
+def summarize_gpu_samples(samples: dict[str, list[int]]) -> dict | None:
+    """Mean and peak utilization per GPU; None when no labeler sampled a GPU (CPU runs on GPU hosts too)."""
     per = {dev: {"mean_pct": round(float(np.mean(s)), 1), "max_pct": int(max(s)), "samples": len(s)}
            for dev, s in samples.items() if s}
     allv = [v for s in samples.values() for v in s]
-    return {"per_gpu": per, "mean_pct": round(float(np.mean(allv)), 1) if allv else None}
+    if not allv:
+        return None
+    return {"per_gpu": per, "mean_pct": round(float(np.mean(allv)), 1)}
 
 
 def _totals(report: dict, table: pa.Table) -> dict:
