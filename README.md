@@ -65,7 +65,7 @@ It is not a fit for human annotation review, model training or fine-tuning, real
 - Raw `.hevc` and `.h264` streams carry no timestamps: frame times assume 20 fps, the comma2k19 camera rate (`--raw-fps`).
 - Each clip is decoded in memory on one worker, so very long clips need memory to match: split hours-long recordings first.
 - The recipient bucket must be in the same region as the source bucket (one `B2_REGION`).
-- Resume works per clip: a clip is either fully labeled in B2 or labeled again. A resumed run must use the same options.
+- Resume works per clip: a clip is either fully labeled in B2 or labeled again. A resumed run must use the same options, and only one `label` may run for a run id at a time: two at once can label the same clips, and the duplicate check then refuses the run.
 - The sample never creates buckets or keys and never deletes or overwrites footage it did not upload.
 
 ## FAQ
@@ -77,10 +77,10 @@ No. Without an NVIDIA GPU it labels on the CPU (about 0.3 to 0.5 of the 10-secon
 Through `pyarrow.fs.S3FileSystem` with the endpoint derived from `B2_REGION`. PyArrow has no user-agent option; the AWS SDK inside it reads `AWS_SDK_UA_APP_ID`, which the sample sets for the driver and every Ray worker, so its requests carry `b2ai-ray-data-batch-inference` like the boto3 clients'.
 
 **What happens if a run is interrupted?**
-Ctrl+C or SIGTERM records the attempt as interrupted and prints the resume command. Parquet files only appear in B2 once complete, and each row holds a whole clip, so `b2-video-labels label --run-id <run-id>` labels only the missing clips and checks every clip appears exactly once.
+Ctrl+C or SIGTERM records the attempt as interrupted and prints the resume command. Parquet files only appear in B2 once complete, and each row holds a whole clip, so `b2-video-labels label --run-id <run-id> --prefix <prefix>` labels only the missing clips and checks every clip appears exactly once. Run one `label` per run id at a time.
 
 **How is the delivery key kept from the source footage?**
-It is created for the recipient bucket only. Before each delivery the sample tries to list and read the source bucket with it and records the result in the receipt; both must be denied.
+It is created for the recipient bucket only. Before each delivery the sample tries to list and read the source bucket with it and records the result in the receipt; unless both are denied it stops before writing anything.
 
 **How do I label my own footage?**
 Upload it with `b2-video-labels upload <folder> --collection <name> --date <YYYY-MM-DD> --prefix "$B2_SAMPLE_ROOT"`, or copy it to `capture/<collection>/<date>/` under the prefix yourself, then run `label`, `release` and `deliver` ([docs/commands.md](docs/commands.md)).

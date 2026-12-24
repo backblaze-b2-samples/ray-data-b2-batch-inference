@@ -18,13 +18,13 @@ one, `ray-data-b2-batch-inference/<UTC timestamp>/`, when it is omitted). `make 
 
 | Command | What it does |
 |---|---|
-| `b2-video-labels demo` | Uploads the bundled example clips, labels them, writes release `demo` and delivers it; prints the label summary, delivery receipt, throughput report and the cleanup command. |
-| `b2-video-labels upload <files or folders> --collection C --date YYYY-MM-DD` | Uploads video files to `capture/C/YYYY-MM-DD/`; existing keys are left unchanged. |
+| `b2-video-labels demo [--examples <folder>]` | Uploads the bundled example clips (or the clips in `--examples`), labels them, writes release `demo` and delivers it; prints the label summary, delivery receipt, throughput report and the cleanup command. |
+| `b2-video-labels upload <files or folders> --collection C --date YYYY-MM-DD` | Uploads video files to `capture/C/YYYY-MM-DD/`; existing keys are left unchanged. Two files with the same name are refused before anything is uploaded. |
 | `b2-video-labels label` | Labels every clip under `capture/` with Ray Data and writes Parquet under `labels/<run-id>/`, plus `_run.json` and `_report.json`. |
-| `b2-video-labels label --run-id <run-id>` | Resumes an interrupted or failed run: labels only the clips not yet in B2, with the same options. |
-| `b2-video-labels show --run-id <run-id>` | Prints a label summary for a run. |
-| `b2-video-labels release --run-id <run-id> --name N` | Copies a finished run's Parquet files to `releases/N/v<n>/` and writes `manifest.json` last. |
-| `b2-video-labels deliver --name N [--version V]` | Checks the release against its manifest, copies it with the delivery key to `deliveries/N/v<n>/` in the recipient bucket, reads each file back, writes the manifest last and stores a receipt under `receipts/N/`. |
+| `b2-video-labels label --run-id <run-id>` | Resumes an interrupted or failed run: labels only the clips not yet in B2, with the same options. Run one `label` per run id at a time. |
+| `b2-video-labels show --run-id <run-id> [--limit N]` | Prints a label summary for a run, at most N clips (default 20). |
+| `b2-video-labels release --run-id <run-id> --name N` | Copies a finished run's Parquet files to `releases/N/v<n>/` and writes `manifest.json` last. An interrupted release of the same run is finished in place; otherwise it takes the next version. |
+| `b2-video-labels deliver --name N [--version V]` | Stops unless the delivery key is denied listing and reading the source bucket and `deliveries/N/v<n>/` holds nothing but this release. Checks the release against its manifest, copies it with the delivery key to `deliveries/N/v<n>/` in the recipient bucket, reads each file and the manifest back, checks the prefix holds exactly the release and stores a receipt under `receipts/N/`. |
 | `b2-video-labels cleanup` | Deletes what the tool wrote under the prefix: the clips `upload` uploaded, `labels/`, `releases/`, `receipts/` and the recipient's `deliveries/`. Other footage is never touched. |
 
 ## Labeling options
@@ -72,11 +72,11 @@ in the path; readers such as `pyarrow.dataset` with Hive partitioning restore th
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 2 | Configuration: a missing variable, an invalid option or prefix, or a resumed run with other options |
+| 2 | Configuration: a missing variable, an invalid option or prefix, a resumed run with other options, two upload files with one name, or a delivery key that can reach the source bucket |
 | 3 | Prerequisite: no clips, no such run or release, or the input path is not video |
 | 4 | B2 refused access to a prefix (the message names it and the key) |
 | 5 | B2 or network failure |
-| 6 | Integrity: a checksum, coverage or duplicate check failed |
+| 6 | Integrity: a checksum, coverage or duplicate check failed, or the delivery prefix holds objects outside the release |
 | 7 | Labeling failed (a model, the device or the cluster); labels written so far are kept |
 | 130 | Interrupted (Ctrl+C or SIGTERM); the message gives the resume command |
 

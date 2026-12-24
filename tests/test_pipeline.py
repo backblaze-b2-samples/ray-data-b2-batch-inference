@@ -152,3 +152,26 @@ def test_gpu_labels_keep_identical_gpus_apart():
     a, b = GpuMonitor.__new__(GpuMonitor), GpuMonitor.__new__(GpuMonitor)
     a.index, b.index, a.name, b.name = 0, 1, "NVIDIA A16", "NVIDIA A16"
     assert a.label("n1") != b.label("n1") and a.label("n1") == "n1:gpu0:NVIDIA A16"
+
+
+def test_a_clip_with_frames_of_different_sizes_is_an_error_row(monkeypatch):
+    """A failure part-way through a clip records that clip as an error, with every column the same length."""
+    import numpy as np
+
+    from ray_video_labels import pipeline
+    from ray_video_labels.video import SampledClip
+
+    def mixed(data, key, *_):
+        if key.endswith("bad.mp4"):
+            frames = [np.zeros((4, 6, 3), np.uint8), np.zeros((6, 4, 3), np.uint8)]
+        else:
+            frames = [np.zeros((4, 6, 3), np.uint8)] * 2
+        return SampledClip("h264", 6, 4, 30.0, 60, 2.0, frames, [0, 30], [0.0, 1.0])
+
+    monkeypatch.setattr(pipeline, "sample_frames", mixed)
+    batch = {"bytes": [b"a", b"b"],
+             "path": ["bkt/p/capture/c/2026-01-01/bad.mp4", "bkt/p/capture/c/2026-01-01/ok.mp4"]}
+    out = pipeline.decode_batch(batch, "bkt/p/", 1.0, 8, 30.0).to_pydict()
+    assert {len(v) for v in out.values()} == {2}
+    assert out["error"][0].startswith("decode failed") and out["error"][1] == ""
+    assert out["frame_shape"] == [[0, 0, 0, 0], [2, 4, 6, 3]]

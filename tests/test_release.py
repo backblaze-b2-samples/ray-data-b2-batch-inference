@@ -8,7 +8,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from ray_video_labels import release as rel
-from ray_video_labels.errors import IntegrityError, PrerequisiteError
+from ray_video_labels.errors import ConfigError, IntegrityError, PrerequisiteError
 from ray_video_labels.pipeline import LabelOptions, run_labeling
 from ray_video_labels.storage import Bucket, sha256
 from tests.fakes import FakeLabeler, make_clip
@@ -63,7 +63,7 @@ def test_an_incomplete_run_cannot_be_released(buckets, labeled):
         rel.create_release(src, prefix, run_id, "drive")
 
 
-def test_delivery_holds_only_the_release_and_manifest_with_matching_checksums(buckets, labeled):
+def test_delivery_holds_only_the_release_and_manifest_with_matching_checksums(buckets, labeled, isolated_delivery):
     src, dst = buckets
     prefix, run_id = labeled
     manifest = rel.create_release(src, prefix, run_id, "drive")
@@ -80,7 +80,7 @@ def test_delivery_holds_only_the_release_and_manifest_with_matching_checksums(bu
     assert stored["manifest_sha256"] == sha256(dst.get(dprefix + "manifest.json"))
 
 
-def test_a_tampered_release_file_is_not_delivered(buckets, labeled):
+def test_a_tampered_release_file_is_not_delivered(buckets, labeled, isolated_delivery):
     src, dst = buckets
     prefix, run_id = labeled
     manifest = rel.create_release(src, prefix, run_id, "tamper")
@@ -118,7 +118,7 @@ def test_isolation_check_reports_denied_and_allowed(buckets, prefix, monkeypatch
     assert denied == {"list_source": "denied", "read_source": "denied", "isolated": True}
 
 
-def test_a_bad_delivery_key_is_reported_as_a_bad_key(buckets, labeled):
+def test_a_bad_delivery_key_is_reported_as_a_bad_key(buckets, labeled, isolated_delivery):
     """deliver keeps the error's kind: a mistyped delivery key is not reported as a prefix problem."""
     from botocore.exceptions import ConnectionClosedError
 
@@ -140,3 +140,58 @@ def test_a_bad_delivery_key_is_reported_as_a_bad_key(buckets, labeled):
     with pytest.raises(AccessDenied) as info:
         rel.deliver(src, bad, prefix, "badkey")
     assert info.value.invalid_key and "B2_APPLICATION_KEY_2" in str(info.value)
+
+
+def test_deliver_stops_before_writing_when_the_delivery_key_reaches_the_source(buckets, labeled):
+    src, dst = buckets
+    prefix, run_id = labeled
+    rel.create_release(src, prefix, run_id, "open")
+    # moto enforces no key scopes, so the delivery key can list and read the source bucket here.
+    with pytest.raises(ConfigError, match="not isolated"):
+        rel.deliver(src, dst, prefix, "open")
+    assert not list(dst.list(f"{prefix}deliveries/open/"))
+
+
+def test_deliver_refuses_a_delivery_prefix_holding_other_objects(buckets, labeled, isolated_delivery):
+    src, dst = buckets
+    prefix, run_id = labeled
+    rel.create_release(src, prefix, run_id, "stray")
+    dst.put(f"{prefix}deliveries/stray/v1/labels/old.parquet", b"left over")
+    with pytest.raises(IntegrityError, match="not part of release"):
+        rel.deliver(src, dst, prefix, "stray")
+    assert not list(dst.list(f"{prefix}deliveries/stray/v1/manifest.json"))
+
+
+class CorruptManifestReads(Bucket):
+    """Reads the delivered manifest back with different bytes than were written."""
+
+    def __init__(self, inner: Bucket):
+        self.creds, self.role, self.client = inner.creds, inner.role, inner.client
+
+    def get(self, key):
+        body = super().get(key)
+        return body + b" " if key.endswith("/manifest.json") else body
+
+
+def test_deliver_reads_the_manifest_back_and_compares_its_checksum(buckets, labeled, isolated_delivery):
+    src, dst = buckets
+    prefix, run_id = labeled
+    rel.create_release(src, prefix, run_id, "readback")
+    with pytest.raises(IntegrityError, match="different checksum"):
+        rel.deliver(src, CorruptManifestReads(dst), prefix, "readback")
+    assert not list(src.list(f"{prefix}receipts/readback/"))
+
+
+def test_release_reuses_an_unfinished_version_only_for_the_same_run(buckets, labeled):
+    src, _ = buckets
+    prefix, run_id = labeled
+    lbase = f"{prefix}labels/{run_id}/"
+    own = next(o["Key"] for o in src.list(lbase) if o["Key"].endswith(".parquet"))
+    # An interrupted release of this run: one of its files, no manifest. It is finished in place.
+    src.put(f"{prefix}releases/same/v1/labels/" + own[len(lbase):], src.get(own))
+    assert rel.create_release(src, prefix, run_id, "same")["version"] == 1
+    # An unfinished version holding another run's file is left alone; the release takes v2.
+    src.put(f"{prefix}releases/other/v1/labels/collection=x/date=d/part-9.parquet", b"another run")
+    manifest = rel.create_release(src, prefix, run_id, "other")
+    assert manifest["version"] == 2
+    assert not list(src.list(f"{prefix}releases/other/v1/manifest.json"))

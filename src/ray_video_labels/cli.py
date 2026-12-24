@@ -80,6 +80,14 @@ def cmd_upload(args) -> int:
             raise PrerequisiteError(f"Not a video file or folder: {p}")
     if not files:
         raise PrerequisiteError("No video files to upload (.mp4, .mov, .mkv, .m4v, .webm, .hevc, .h265, .h264).")
+    seen: dict[str, Path] = {}
+    for f in files:
+        if f.name in seen and seen[f.name].resolve() != f.resolve():
+            raise ConfigError(f"Two files are named {f.name} ({seen[f.name]} and {f}): they would share one key "
+                              f"under capture/{collection}/{args.date}/. Rename one, or upload them separately "
+                              "with another --collection or --date. Nothing was uploaded.")
+        seen[f.name] = f
+    files = list(seen.values())
     src = Bucket(source_credentials())
     progress.say(f"Uploading {len(files)} clips "
                  f"({progress.human_bytes(sum(f.stat().st_size for f in files))}) to "

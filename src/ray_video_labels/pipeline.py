@@ -145,27 +145,19 @@ def decode_batch(batch: dict, prefix_path: str, sample_every: float, max_frames:
         out["clip_bytes"].append(len(data))
         out["clip_sha256"].append(sha256(data))
         try:
+            # Build the whole row first, so a failure part-way never leaves columns of uneven length.
             clip = sample_frames(data, clip_key, sample_every, max_frames, raw_fps)
-            out["codec"].append(clip.codec)
-            out["width"].append(clip.width)
-            out["height"].append(clip.height)
-            out["duration_s"].append(clip.duration_s)
-            out["frames_decoded"].append(clip.frame_count)
-            out["frame_indices"].append(list(clip.frame_indices))
-            out["frame_times"].append(list(clip.frame_times))
-            out["frames"].append(np.stack(clip.frames).tobytes())
-            out["frame_shape"].append([len(clip.frames), *clip.frames[0].shape])
-            out["error"].append("")
+            row = {"codec": clip.codec, "width": clip.width, "height": clip.height,
+                   "duration_s": clip.duration_s, "frames_decoded": clip.frame_count,
+                   "frame_indices": list(clip.frame_indices), "frame_times": list(clip.frame_times),
+                   "frames": np.stack(clip.frames).tobytes(),
+                   "frame_shape": [len(clip.frames), *clip.frames[0].shape], "error": ""}
         except Exception as exc:  # noqa: BLE001 - an undecodable clip is recorded, not fatal
-            out["codec"].append("")
-            for k in ("width", "height", "frames_decoded"):
-                out[k].append(0)
-            out["duration_s"].append(0.0)
-            out["frame_indices"].append([])
-            out["frame_times"].append([])
-            out["frames"].append(b"")
-            out["frame_shape"].append([0, 0, 0, 0])
-            out["error"].append(f"decode failed: {type(exc).__name__}: {str(exc)[:200]}")
+            row = {"codec": "", "width": 0, "height": 0, "duration_s": 0.0, "frames_decoded": 0,
+                   "frame_indices": [], "frame_times": [], "frames": b"", "frame_shape": [0, 0, 0, 0],
+                   "error": f"decode failed: {type(exc).__name__}: {str(exc)[:200]}"}
+        for k, v in row.items():
+            out[k].append(v)
     return pa.Table.from_pydict(out, schema=DECODED_SCHEMA)
 
 

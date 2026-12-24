@@ -5,16 +5,16 @@ covers it.
 
 ## Open
 
-| Description | Impact | Proposed resolution | Location | Priority |
-|---|---|---|---|---|
-| `deliver` continues when the delivery key can list or read the source bucket | It prints a warning and records the result in the receipt, but still writes the delivery and exits 0 | Stop with an error before the first write unless both probes are denied | `src/ray_video_labels/release.py`, `deliver` and `check_isolation` | High |
-| `deliver` checks the delivered manifest by size only, and does not look for other objects under the delivery prefix | A manifest with the same size and different content passes, although the output says all checksums are verified; objects already under the prefix are not reported | Read the manifest back and compare its SHA-256; compare the listed keys with the manifest | `src/ray_video_labels/release.py`, `deliver` | Medium |
-| `upload` accepts several files with the same name in one call | They map to one key: the last file replaces the others, and the output counts all of them as uploaded | Reject duplicate file names before the first upload | `src/ray_video_labels/cli.py`, `cmd_upload` | Medium |
-| `release` reuses an unfinished version that another labeling run left | Files from the earlier run stay under the release prefix; the manifest does not list them, so they are not delivered | Reuse an unfinished version only for the same run, or use the next version number | `src/ray_video_labels/release.py`, `create_release` | Low |
-| A clip whose sampled frames differ in size fails the whole labeling job | The clip is not recorded with `status = error`, and resuming fails on it again | Build the complete row before appending any column, so the clip is recorded as an error | `src/ray_video_labels/pipeline.py`, `decode_batch` | Low |
-| Nothing prevents two `label` commands with the same `--run-id` at the same time (found by reading the code, not reproduced) | Both could label the same clips; the duplicate check would then refuse the run | Allow one active writer per run, or document the restriction | `src/ray_video_labels/pipeline.py`, `run_labeling` | Low |
-| The resume command in the README FAQ omits the required `--prefix`, and `docs/commands.md` omits `show --limit` and `demo --examples` | The FAQ command fails as written; two options appear only in `--help` | Add `--prefix` to the FAQ command and both options to the reference | `README.md`, `docs/commands.md` | Low |
+None.
 
 ## Resolved
 
-None yet.
+| Description | Resolution | Covering test |
+|---|---|---|
+| `deliver` continued when the delivery key could list or read the source bucket | Stops with a configuration error (exit 2) before the first write unless both probes are denied | `tests/test_release.py::test_deliver_stops_before_writing_when_the_delivery_key_reaches_the_source` |
+| `deliver` checked the delivered manifest by size only, and did not look for other objects under the delivery prefix | Refuses a delivery prefix holding objects outside the release before writing; reads the manifest back and compares its SHA-256; checks the prefix then holds exactly the release | `tests/test_release.py::test_deliver_refuses_a_delivery_prefix_holding_other_objects`, `tests/test_release.py::test_deliver_reads_the_manifest_back_and_compares_its_checksum` |
+| `upload` accepted several files with the same name in one call | Rejects duplicate file names before the first upload (the same file named twice counts once) | `tests/test_cli_b2.py::test_upload_rejects_two_files_with_the_same_name` |
+| `release` reused an unfinished version that another labeling run left | Reuses an unfinished version only when every file in it belongs to this run; otherwise takes the next version number | `tests/test_release.py::test_release_reuses_an_unfinished_version_only_for_the_same_run` |
+| A clip whose sampled frames differed in size failed the whole labeling job | `decode_batch` builds the complete row before appending, so the clip is recorded with `status = error` | `tests/test_pipeline.py::test_a_clip_with_frames_of_different_sizes_is_an_error_row` |
+| Nothing prevents two `label` commands with the same `--run-id` at the same time | Documented: one `label` per run id at a time (README Limits and FAQ, `docs/commands.md`); the duplicate check refuses a run labeled twice | Documentation only |
+| The README FAQ resume command omitted `--prefix`; `docs/commands.md` omitted `show --limit` and `demo --examples` | Added `--prefix` to the FAQ command and both options to the reference | Documentation only |
