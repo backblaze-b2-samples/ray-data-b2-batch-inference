@@ -6,15 +6,19 @@ Release (source bucket, source key):
     releases/<name>/v<n>/manifest.json                        written last
 
 A version exists once its manifest exists. An interrupted release is finished by running the
-command again: it reuses the version that has files but no manifest.
+command again for the same run: it reuses the unfinished version only when every file in it
+belongs to that run, and otherwise takes the next version number.
 
 Delivery (recipient bucket, delivery key):
 
     deliveries/<name>/v<n>/labels/...                         the release's label files
     deliveries/<name>/v<n>/manifest.json                      written last
 
-Every file is checked against the manifest's SHA-256 before upload and read back through the
-delivery key after upload. The receipt goes to receipts/<name>/v<n>.json in the source bucket.
+Delivery starts only when the delivery key can neither list nor read the source bucket, and only
+into a delivery prefix that holds nothing but this release's files. Every file is checked against
+the manifest's SHA-256 before upload and read back through the delivery key after upload; the
+manifest is read back and compared too, and the prefix must then hold exactly the release. The
+receipt goes to receipts/<name>/v<n>.json in the source bucket.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ import json
 import re
 
 from . import progress
-from .errors import AccessDenied, IntegrityError, PrerequisiteError
+from .errors import AccessDenied, ConfigError, IntegrityError, PrerequisiteError
 from .pipeline import labels_prefix, load_run, now, read_label_table
 from .storage import Bucket, sha256
 
@@ -39,17 +43,19 @@ def delivery_prefix(prefix: str, name: str, version: int) -> str:
     return f"{prefix}deliveries/{name}/v{version}/"
 
 
-def _versions(src: Bucket, prefix: str, name: str) -> tuple[set[int], set[int]]:
-    """(versions with a manifest, versions with files)."""
+def _versions(src: Bucket, prefix: str, name: str) -> tuple[set[int], dict[int, set[str]]]:
+    """(versions with a manifest, files of every started version relative to its prefix)."""
     base = f"{prefix}releases/{name}/"
-    complete, started = set(), set()
+    complete: set[int] = set()
+    started: dict[int, set[str]] = {}
     for obj in src.list(base):
-        m = _VERSION_RE.match(obj["Key"][len(base):])
+        rest = obj["Key"][len(base):]
+        m = _VERSION_RE.match(rest)
         if not m:
             continue
         v = int(m.group(1))
-        started.add(v)
-        if obj["Key"].endswith("/" + MANIFEST):
+        started.setdefault(v, set()).add(rest[m.end():])
+        if rest[m.end():] == MANIFEST:
             complete.add(v)
     return complete, started
 
@@ -72,12 +78,14 @@ def create_release(src: Bucket, prefix: str, run_id: str, name: str) -> dict:
         raise IntegrityError(f"Run '{run_id}' is incomplete ({len(set(keys))} of {len(expected)} clips): "
                              "finish it with b2-video-labels label --run-id first.")
 
-    complete, started = _versions(src, prefix, name)
-    pending = sorted(started - complete)
-    version = pending[-1] if pending else max(complete | {0}) + 1
-    dest = release_prefix(prefix, name, version)
     lbase = labels_prefix(prefix, run_id)
     files = sorted(o["Key"] for o in src.list(lbase) if o["Key"].endswith(".parquet"))
+    mine = {"labels/" + key[len(lbase):] for key in files}
+    complete, started = _versions(src, prefix, name)
+    # Finish an interrupted release of this same run; never mix in another run's files.
+    resumable = [v for v, rels in started.items() if v not in complete and rels <= mine]
+    version = max(resumable) if resumable else max(set(started) | {0}) + 1
+    dest = release_prefix(prefix, name, version)
     progress.say(f"Writing release {name} v{version}: {len(files)} label files ...")
     entries = []
     for i, key in enumerate(files, 1):
@@ -138,10 +146,19 @@ def deliver(src: Bucket, dst: Bucket, prefix: str, name: str, version: int | Non
     progress.say("Checking that the delivery key cannot list or read the source bucket ...")
     isolation = check_isolation(dst, src.name, prefix, rprefix + MANIFEST)
     if not isolation["isolated"]:
-        progress.say("WARNING: the delivery key can reach the source bucket; scope it to the recipient "
-                     "bucket only (docs/setup-b2.md).")
+        raise ConfigError(
+            f"The delivery key is not isolated from the source bucket (list {isolation['list_source']}, "
+            f"read {isolation['read_source']}): nothing was delivered. Create it for the recipient bucket "
+            "only, as docs/setup-b2.md says, and run deliver again.")
 
     files = manifest["label_files"]
+    expected = {dprefix + f["path"] for f in files} | {dprefix + MANIFEST}
+    extra = sorted({o["Key"] for o in dst.list(dprefix)} - expected)
+    if extra:
+        raise IntegrityError(
+            f"{len(extra)} object{'' if len(extra) == 1 else 's'} under {dprefix} "
+            f"{'is' if len(extra) == 1 else 'are'} not part of release {name} v{version} "
+            f"(first: {extra[0][len(dprefix):]}): nothing was delivered. Remove them or deliver another version.")
     total = sum(f["size"] for f in files)
     progress.say(f"Delivering {name} v{version}: {len(files)} files, {progress.human_bytes(total)} ...")
     delivered = []
@@ -163,9 +180,12 @@ def deliver(src: Bucket, dst: Bucket, prefix: str, name: str, version: int | Non
         dst.put(dprefix + MANIFEST, manifest_body, "application/json")
     except AccessDenied as exc:
         raise AccessDenied(dprefix, "delivery", invalid_key=exc.invalid_key) from None
-    head = dst.head(dprefix + MANIFEST)
-    if head is None or int(head["ContentLength"]) != len(manifest_body):
-        raise IntegrityError("The delivered manifest is missing or has the wrong size.")
+    if sha256(dst.get(dprefix + MANIFEST)) != sha256(manifest_body):
+        raise IntegrityError("The delivered manifest reads back with a different checksum.")
+    landed = {o["Key"] for o in dst.list(dprefix)}
+    if landed != expected:
+        raise IntegrityError(f"{dprefix} does not hold exactly release {name} v{version} after delivery "
+                             f"({len(landed)} objects, {len(expected)} expected).")
 
     receipt = {
         "release": name, "version": version, "delivered_at": now(),

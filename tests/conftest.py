@@ -130,3 +130,12 @@ _counter = iter(range(1, 10_000))
 @pytest.fixture
 def prefix():
     return f"tests/case-{next(_counter)}/"
+
+
+@pytest.fixture
+def isolated_delivery(monkeypatch):
+    """moto enforces no key scopes, so delivery tests stand in a delivery key that cannot reach the source."""
+    from ray_video_labels import release
+
+    monkeypatch.setattr(release, "check_isolation",
+                        lambda *a, **k: {"list_source": "denied", "read_source": "denied", "isolated": True})

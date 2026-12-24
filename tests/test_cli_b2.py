@@ -116,7 +116,7 @@ def test_show_and_cleanup_print_json(ray_local, cli_env, prefix, capsys):
     assert cleaned["prefix"] == prefix and cleaned["deleted_versions"] > 0
 
 
-def test_demo_prints_json(cli_env, prefix, tmp_path, monkeypatch, capsys):
+def test_demo_prints_json(cli_env, prefix, tmp_path, monkeypatch, capsys, isolated_delivery):
     import ray_video_labels.pipeline as pipeline
 
     real = pipeline.run_labeling
@@ -126,7 +126,7 @@ def test_demo_prints_json(cli_env, prefix, tmp_path, monkeypatch, capsys):
                      "--json", "--device", "cpu"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["prefix"] == prefix and len(out["labels"]) == 2
-    assert out["receipt"]["key_isolation"]["isolated"] in (True, False)
+    assert out["receipt"]["key_isolation"]["isolated"] is True
     assert out["report"]["totals"]["clips"] == 2
     assert cli.main(["cleanup", "--prefix", prefix]) == 0
 
@@ -154,3 +154,14 @@ def test_make_demo_passes_the_prefix():
     out = subprocess.run(["make", "-n", "demo", "B2_SAMPLE_ROOT=my-root/"], cwd=ROOT, capture_output=True,
                          text=True, check=True).stdout
     assert '--prefix "my-root/"' in out
+
+
+def test_upload_rejects_two_files_with_the_same_name(cli_env, prefix, tmp_path, capsys):
+    src, _ = cli_env
+    for d in ("a", "b"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "clip.mp4").write_bytes(make_clip())
+    assert cli.main(["upload", str(tmp_path / "a"), str(tmp_path / "b"), "--prefix", prefix,
+                     "--collection", "c", "--date", "2026-01-01"]) == 2
+    assert "Two files are named clip.mp4" in capsys.readouterr().err
+    assert keys(src, prefix) == []
