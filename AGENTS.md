@@ -69,3 +69,4 @@ recipient bucket through a scoped key.
   at pinned revisions (`load_safetensors_only`, tested in `tests/test_cli_and_config.py`).
 - Running under `uv run`, Ray would package the working directory for workers; the sample sets
   `RAY_ENABLE_UV_RUN_RUNTIME_ENV=0` before importing Ray (`pipeline.py`).
+- Known limitations and follow-ups are in `docs/exec-plans/tech-debt-tracker.md`: update it when you find or fix one.
